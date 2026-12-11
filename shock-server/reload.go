@@ -56,7 +56,7 @@ func reloadFromUrl(url string) error {
 func reloadFromDir(path string, info os.FileInfo, err error) error {
 	if dirExp.MatchString(path) {
 		id := filepath.Base(path)
-		fmt.Printf(id + "...")
+		fmt.Print(id + "...")
 		if err := node.ReloadFromDisk(path); err != nil {
 			return err
 		}

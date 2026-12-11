@@ -15,6 +15,7 @@ import (
 	"github.com/MG-RAST/golib/stretchr/goweb/context"
 	"hash"
 	"io"
+	"io/ioutil"
 	"math/rand"
 	"net"
 	"net/http"
@@ -101,6 +102,11 @@ func DataUpload(r *http.Request) (params map[string]string, files node.FormFiles
 	return
 }
 
+// maxParamSize preserves the 32 KiB ceiling the single-Read implementation
+// imposed by accident. Exceeding it is now an error rather than a silent
+// truncation.
+const maxParamSize = 32 * 1024
+
 // helper function for create & update
 func ParseMultipartForm(r *http.Request) (params map[string]string, files node.FormFiles, err error) {
 	params = make(map[string]string)
@@ -130,12 +136,25 @@ func ParseMultipartForm(r *http.Request) (params map[string]string, files node.F
 				if !util.IsValidParamName(part.FormName()) {
 					return nil, nil, errors.New("invalid param: " + part.FormName())
 				}
-				buffer := make([]byte, 32*1024)
-				n, err := part.Read(buffer)
-				if n == 0 || err != nil {
-					break
+				// Read the whole value. This was a single part.Read into a
+				// 32 KiB buffer, which is wrong twice over: a Reader may
+				// return fewer bytes than asked for, and mime/multipart
+				// returns the last bytes of a part together with io.EOF --
+				// see the tail of partReader.Read, "if p.n == 0 { return n,
+				// p.err }". A param short enough to sit in the buffer
+				// therefore came back as (n > 0, io.EOF), and the test below
+				// discarded the value and broke out of the loop, abandoning
+				// every remaining part of the request. That takes out the
+				// whole parts protocol -- parts=N, parts=close, file_name --
+				// along with copy_data and attributes_str.
+				value, rerr := ioutil.ReadAll(io.LimitReader(part, maxParamSize+1))
+				if rerr != nil {
+					return nil, nil, rerr
 				}
-				params[part.FormName()] = fmt.Sprintf("%s", buffer[0:n])
+				if len(value) > maxParamSize {
+					return nil, nil, errors.New("param too large: " + part.FormName())
+				}
+				params[part.FormName()] = string(value)
 			} else {
 				if _, er := strconv.Atoi(part.FormName()); er != nil && !util.IsValidFileName(part.FormName()) {
 					return nil, nil, errors.New("invalid file param: " + part.FormName())
