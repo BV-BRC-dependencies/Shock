@@ -91,27 +91,63 @@ tree compiles are import ordering and formatting, with no semantic difference.
   `https://p3.theseed.org/services/shock_api/node/<uuid>`; the Workspace stores
   that published URL in its `shocknode` field.
 
-## Changes planned on `bvbrc-0.9.2`
+## Building and testing
 
-Nothing is applied yet. The candidates, in the order they are likely to be
-wanted:
+The tree predates Go modules, so it builds in GOPATH mode — which still works
+with a current toolchain (verified with Go 1.25.6):
 
-1. **Per-node parts lock.** `node/util.go` has a single server-wide semaphore
-   (`partLock: make(chan bool, 1)`) that `node/update.go` takes around the whole
-   part-handling block — including `SetFileFromParts`, which concatenates and
-   md5s the entire file. Every `PUT /node/<id>` passes through it, so one large
-   chunked upload serialises all uploads server-wide. Upstream fixed this in
-   v0.9.9 (per-node mutex) after a concurrency fix in v0.9.8 and a deadlock fix
-   in v0.9.12; those are the commits to backport.
-2. **Configurable temp directory.** Add `[Paths] temp`, replace the six
-   hardcoded `<data>/temp` interpolations, and route the landings through a
-   rename-or-copy helper — `util.CopyFile` already exists in the tree. Required
-   before temp can live on local disk while data is on NFS: every landing is a
-   bare `os.Rename` with no `EXDEV` fallback, and `node/fs.go:20` **discards**
-   the rename error, so a cross-device temp would silently produce nodes with
-   correct size and md5 metadata and no data file.
-3. Optionally, staging the parts directory on local disk too, so a chunked
-   upload crosses NFS once (merge) instead of twice (parts in, merge out).
+```bash
+G=/tmp/shock-gopath
+mkdir -p $G/src/github.com/MG-RAST
+git clone https://github.com/BV-BRC-dependencies/Shock.git $G/src/github.com/MG-RAST/Shock
+git clone https://github.com/BV-BRC-dependencies/golib.git $G/src/github.com/MG-RAST/golib
+(cd $G/src/github.com/MG-RAST/golib && git checkout 7d7ad0f)
+
+GO111MODULE=off GOPATH=$G go build -o shock-server github.com/MG-RAST/Shock/shock-server
+GO111MODULE=off GOPATH=$G go test -race github.com/MG-RAST/Shock/shock-server/...
+```
+
+The directory name must be `MG-RAST/Shock`: the import paths in the source are
+unchanged, and nothing is gained by rewriting them.
+
+`go vet` reports two pre-existing `unreachable code` warnings in `node/db.go`,
+and `gofmt -l` flags six files that were already unformatted at the base commit
+(modern gofmt rewrites `//comment` to `// comment`). Neither is worth touching:
+it would bury the BV-BRC delta in noise.
+
+## Changes applied on `bvbrc-0.9.2`
+
+1. **Per-node locking** (`d19d2f0`). `node/update.go` took a single server-wide
+   semaphore (`partLock`, a channel of capacity one) around the part-handling
+   block that *every* `PUT /node/<id>` passes through — and the last chunk of a
+   parts upload holds it across `SetFileFromParts`, a full-file concatenate and
+   md5. One large chunked upload therefore stalled every other upload on the
+   server. Now one mutex per node id, taken once at the top of `Update` and
+   released by `defer`, replacing six manual unlocks. This is upstream's v0.9.9
+   fix but not its implementation: upstream's registry map is read and written
+   from concurrent request goroutines with no mutex, which is a data race and,
+   since Go 1.6, a runtime throw. Here the map is guarded and entries are
+   reference counted. Tests in `node/util_test.go` (one deadlocks against the
+   old semaphore), passing under `-race`.
+2. **Configurable temp directory** (`223810b`). `[Paths] temp`, defaulting to
+   `<data>/temp`; eleven hardcoded interpolations replaced. Crossing a
+   filesystem boundary needed more than the config key: every move out of the
+   staging directory was a bare `os.Rename`, which fails `EXDEV`, so
+   `util.MoveFile` falls back to copy-and-delete via a `<dst>.part` staging
+   name. Two of those moves discarded the error, `node/fs.go:20` being the one
+   that matters — it recorded size and md5 for a data file it had failed to put
+   in place, i.e. silent loss on every upload, which is exactly what a
+   cross-device temp would have triggered. Tests in `util/util_test.go` exercise
+   the fallback against a real second filesystem.
+
+Still open:
+
+- Staging the **parts** directory on local disk too, so a chunked upload crosses
+  NFS once (the merge) instead of twice (parts in, merge out). Today `addPart`
+  moves each part into `<node>/parts/<n>` in the data tree.
+- Moving the merge out of the request, as upstream did in v0.9.26. The per-node
+  lock bounds the damage to one node, but the client still waits through a
+  full-file copy on its last chunk.
 
 ## Upstream status, for context
 
