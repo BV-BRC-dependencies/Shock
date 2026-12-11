@@ -30,6 +30,10 @@ func (cr *NodeController) Create(ctx context.Context) error {
 
 	// Parse uploaded form
 	params, files, err := request.ParseMultipartForm(ctx.HttpRequest())
+	// Discard anything staged but not consumed by node creation. The closure
+	// is deliberate: DataUpload below may replace files, and a deferred call's
+	// arguments would have been evaluated too early to see that.
+	defer func() { node.RemoveAllFormFiles(files) }()
 	if err != nil {
 		if err.Error() == "request Content-Type isn't multipart/form-data" {
 			// If not multipart/form-data it will try to read the Body of the

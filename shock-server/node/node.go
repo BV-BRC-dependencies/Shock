@@ -57,6 +57,27 @@ type FormFile struct {
 	Checksum map[string]string
 }
 
+// Remove discards the staged copy of an uploaded form file.
+func (formfile *FormFile) Remove() {
+	if formfile.Path != "" {
+		os.Remove(formfile.Path)
+	}
+}
+
+// RemoveAllFormFiles discards whatever is left of a request's staged uploads.
+//
+// The request handlers defer this over the whole request. Both CreateNodeUpload
+// and Update delete an entry from the map as they consume it -- by moving the
+// staged file into the node directory -- so what remains here is exactly what
+// was never used: the contents of a request that failed validation, or that the
+// client abandoned part way through. Those files were previously left in the
+// temp directory forever.
+func RemoveAllFormFiles(formfiles FormFiles) {
+	for _, formfile := range formfiles {
+		formfile.Remove()
+	}
+}
+
 // Subset is used to store information about a subset node's parent and its index.
 // A subset node's index defines the subset of the data file that this node represents.
 // A subset node's index is immutable after it is defined.

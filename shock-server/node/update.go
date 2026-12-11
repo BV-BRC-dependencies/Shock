@@ -289,6 +289,12 @@ func (node *Node) Update(params map[string]string, files FormFiles) (err error) 
 				if err != nil {
 					return err
 				}
+				// The staged file now lives in the node's parts directory.
+				// Dropping it from the map keeps the invariant the deferred
+				// RemoveAllFormFiles relies on: whatever is still here was
+				// never consumed. Deleting the current key during a range is
+				// well defined.
+				delete(files, key)
 			} else {
 				return errors.New("invalid file parameter")
 			}

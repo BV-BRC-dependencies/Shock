@@ -54,6 +54,11 @@ func (cr *NodeController) Replace(id string, ctx context.Context) error {
 		logger.Error(err_msg)
 		return responder.RespondWithError(ctx, http.StatusBadRequest, err_msg)
 	}
+	// Discard anything the request staged but the update did not consume --
+	// a rejected part number, a node whose file is already set, an
+	// unauthorized caller. Consumed entries are deleted from the map as they
+	// are moved into the node directory, so this only ever removes leftovers.
+	defer node.RemoveAllFormFiles(files)
 
 	if _, hasCopyData := params["copy_data"]; hasCopyData {
 		_, err = node.Load(params["copy_data"], u)

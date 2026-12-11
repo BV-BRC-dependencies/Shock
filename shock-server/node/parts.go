@@ -38,8 +38,26 @@ func (node *Node) loadParts() (p *partsList, err error) {
 }
 
 func (node *Node) writeParts(p *partsList) (err error) {
-	pm, _ := json.Marshal(p)
-	err = ioutil.WriteFile(node.partsListPath(), []byte(pm), 0644)
+	pm, err := json.Marshal(p)
+	if err != nil {
+		return
+	}
+	// Write to a sibling and rename, rather than truncating in place. This
+	// file is rewritten once per chunk and is the only record of which parts
+	// have arrived: a crash or a full disk during a truncating write leaves a
+	// short JSON document, and the whole multi-part upload is then
+	// unrecoverable. Failing the write of the temporary file instead leaves
+	// the previous list intact. The temporary is in the same directory, so
+	// the rename is atomic.
+	path := node.partsListPath()
+	tmpPath := path + ".tmp"
+	if err = ioutil.WriteFile(tmpPath, pm, 0644); err != nil {
+		return
+	}
+	if err = os.Rename(tmpPath, path); err != nil {
+		os.Remove(tmpPath)
+		return
+	}
 	return
 }
 

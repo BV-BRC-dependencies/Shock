@@ -75,6 +75,16 @@ func DataUpload(r *http.Request) (params map[string]string, files node.FormFiles
 	files = make(node.FormFiles)
 	tmpPath := fmt.Sprintf("%s/%d%d", conf.Conf["temp-path"], rand.Int(), rand.Int())
 
+	// An upload that fails part way through -- most often a client that
+	// disconnects -- used to leave its staged file in the temp directory
+	// forever. The error return discards the files map, so nothing else can
+	// ever find the path again.
+	defer func() {
+		if err != nil {
+			os.Remove(tmpPath)
+		}
+	}()
+
 	files["upload"] = node.FormFile{Name: "filename", Path: tmpPath, Checksum: make(map[string]string)}
 	if tmpFile, err := os.Create(tmpPath); err == nil {
 		defer tmpFile.Close()
@@ -100,6 +110,18 @@ func ParseMultipartForm(r *http.Request) (params map[string]string, files node.F
 		return
 	}
 
+	// Same as DataUpload: every error return below discards the files map, so
+	// without this the staged files are unreachable and stay in the temp
+	// directory forever. A request can stage several of them.
+	var staged []string
+	defer func() {
+		if err != nil {
+			for _, path := range staged {
+				os.Remove(path)
+			}
+		}
+	}()
+
 	tmpPath := ""
 	for {
 		if part, err := reader.NextPart(); err == nil {
@@ -119,6 +141,7 @@ func ParseMultipartForm(r *http.Request) (params map[string]string, files node.F
 					return nil, nil, errors.New("invalid file param: " + part.FormName())
 				}
 				tmpPath = fmt.Sprintf("%s/%d%d", conf.Conf["temp-path"], rand.Int(), rand.Int())
+				staged = append(staged, tmpPath)
 				files[part.FormName()] = node.FormFile{Name: part.FileName(), Path: tmpPath, Checksum: make(map[string]string)}
 				if tmpFile, err := os.Create(tmpPath); err == nil {
 					defer tmpFile.Close()
