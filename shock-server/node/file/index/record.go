@@ -6,6 +6,7 @@ import (
 	"github.com/MG-RAST/Shock/shock-server/conf"
 	"github.com/MG-RAST/Shock/shock-server/node/file/format/multi"
 	"github.com/MG-RAST/Shock/shock-server/node/file/format/seq"
+	"github.com/MG-RAST/Shock/shock-server/util"
 	"io"
 	"math/rand"
 	"os"
@@ -32,7 +33,7 @@ func NewRecordIndexer(f *os.File, nType string, snFormat string, snIndexPath str
 }
 
 func (i *record) Create(file string) (count int64, format string, err error) {
-	tmpFilePath := fmt.Sprintf("%s/temp/%d%d.idx", conf.Conf["data-path"], rand.Int(), rand.Int())
+	tmpFilePath := fmt.Sprintf("%s/%d%d.idx", conf.Conf["temp-path"], rand.Int(), rand.Int())
 
 	f, err := os.Create(tmpFilePath)
 	if err != nil {
@@ -78,7 +79,7 @@ func (i *record) Create(file string) (count int64, format string, err error) {
 	if buffer_pos != 0 {
 		f.Write(b[:buffer_pos*16])
 	}
-	err = os.Rename(tmpFilePath, file)
+	err = util.MoveFile(tmpFilePath, file)
 
 	return
 }

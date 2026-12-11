@@ -7,6 +7,7 @@ import (
 	"math/rand"
 	"os"
 	"strconv"
+	"syscall"
 	"time"
 )
 
@@ -95,6 +96,37 @@ func IsValidFileName(a string) bool {
 		}
 	}
 	return false
+}
+
+// MoveFile moves src to dst, falling back to copy-and-delete when the two are
+// on different filesystems.
+//
+// os.Rename fails with EXDEV across a filesystem boundary, which is exactly
+// what happens once the temp directory is configured onto a different device
+// than the data directory. Every caller here is moving a finished file into
+// the data tree, so the copy is written beside the destination and renamed
+// into place: a crash mid-copy leaves a stray .part file rather than a
+// truncated node data file or index.
+func MoveFile(src string, dst string) error {
+	err := os.Rename(src, dst)
+	if err == nil {
+		return nil
+	}
+	linkErr, ok := err.(*os.LinkError)
+	if !ok || linkErr.Err != syscall.EXDEV {
+		return err
+	}
+
+	partial := dst + ".part"
+	if _, err := CopyFile(src, partial); err != nil {
+		os.Remove(partial)
+		return err
+	}
+	if err := os.Rename(partial, dst); err != nil {
+		os.Remove(partial)
+		return err
+	}
+	return os.Remove(src)
 }
 
 func CopyFile(src string, dst string) (int64, error) {

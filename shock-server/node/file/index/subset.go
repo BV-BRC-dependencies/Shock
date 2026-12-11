@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/MG-RAST/Shock/shock-server/conf"
 	"github.com/MG-RAST/Shock/shock-server/node/file/format/line"
+	"github.com/MG-RAST/Shock/shock-server/util"
 	"io"
 	"math/rand"
 	"os"
@@ -35,7 +36,7 @@ func (s *subset) Create(string) (count int64, err error) {
 // type "array" is currently supported.
 func CreateSubsetIndex(s *subset, oifile string, ifile string, iformat string, ilength int64) (count int64, size int64, err error) {
 	if iformat == "array" {
-		tmpFilePath := fmt.Sprintf("%s/temp/%d%d.idx", conf.Conf["data-path"], rand.Int(), rand.Int())
+		tmpFilePath := fmt.Sprintf("%s/%d%d.idx", conf.Conf["temp-path"], rand.Int(), rand.Int())
 
 		ifh, err := os.Open(ifile)
 		if err != nil {
@@ -119,7 +120,7 @@ func CreateSubsetIndex(s *subset, oifile string, ifile string, iformat string, i
 			ofh.Write(b[:buffer_pos*16])
 		}
 
-		err = os.Rename(tmpFilePath, oifile)
+		err = util.MoveFile(tmpFilePath, oifile)
 
 		return count, size, err
 	} else {
@@ -133,8 +134,8 @@ func CreateSubsetIndex(s *subset, oifile string, ifile string, iformat string, i
 func CreateSubsetNodeIndexes(s *subset, cofile string, ofile string, ifile string, iformat string, ilength int64) (coCount int64, oCount int64, oSize int64, err error) {
 	if iformat == "array" {
 		// create temporary output file (oTmpFilePath) for subset index and temporary output file (coTmpFilePath) for compressed subset index
-		oTmpFilePath := fmt.Sprintf("%s/temp/%d%d.idx", conf.Conf["data-path"], rand.Int(), rand.Int())
-		coTmpFilePath := fmt.Sprintf("%s/temp/%d%d.idx", conf.Conf["data-path"], rand.Int(), rand.Int())
+		oTmpFilePath := fmt.Sprintf("%s/%d%d.idx", conf.Conf["temp-path"], rand.Int(), rand.Int())
+		coTmpFilePath := fmt.Sprintf("%s/%d%d.idx", conf.Conf["temp-path"], rand.Int(), rand.Int())
 
 		var ifh *os.File
 		ifh, err = os.Open(ifile)
@@ -290,11 +291,11 @@ func CreateSubsetNodeIndexes(s *subset, cofile string, ofile string, ifile strin
 			cofh.Write(b2[:buffer_pos2*16])
 		}
 
-		err = os.Rename(coTmpFilePath, cofile)
+		err = util.MoveFile(coTmpFilePath, cofile)
 		if err != nil {
 			return
 		}
-		err = os.Rename(oTmpFilePath, ofile)
+		err = util.MoveFile(oTmpFilePath, ofile)
 	} else {
 		err = errors.New("Subset node does not currently support the format of your parent index: " + iformat)
 		return

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/MG-RAST/Shock/shock-server/conf"
 	"github.com/MG-RAST/Shock/shock-server/node/file/index"
+	"github.com/MG-RAST/Shock/shock-server/util"
 	"io"
 	"math/rand"
 	"os"
@@ -17,7 +18,12 @@ func (node *Node) SetFile(file FormFile) (err error) {
 	if err != nil {
 		return
 	}
-	os.Rename(file.Path, node.FilePath())
+	// The error was discarded here. A failed move left the node metadata
+	// claiming a size and md5 for a data file that was never put in place, so
+	// the node looked complete and downloaded as nothing.
+	if err = util.MoveFile(file.Path, node.FilePath()); err != nil {
+		return
+	}
 	node.File.Name = file.Name
 	node.File.Size = fileStat.Size()
 	node.File.Checksum = file.Checksum
@@ -112,7 +118,7 @@ func (node *Node) SetFileFromPath(path string, action string) (err error) {
 	node.File.Name = fileStat.Name()
 	node.File.Size = fileStat.Size()
 
-	tmpPath := fmt.Sprintf("%s/temp/%d%d", conf.Conf["data-path"], rand.Int(), rand.Int())
+	tmpPath := fmt.Sprintf("%s/%d%d", conf.Conf["temp-path"], rand.Int(), rand.Int())
 
 	if action != "copy_file" && action != "move_file" && action != "keep_file" {
 		return errors.New("setting file from path requires action field equal to copy_file, move_file or keep_file")
@@ -186,10 +192,17 @@ func (node *Node) SetFileFromPath(path string, action string) (err error) {
 		Format:      "dynamic",
 	}
 
+	// As in SetFile, these errors were discarded. move_file in particular takes
+	// its source from local_paths, which has always been free to be on another
+	// filesystem than the data directory.
 	if action == "copy_file" {
-		os.Rename(tmpPath, node.FilePath())
+		if err = util.MoveFile(tmpPath, node.FilePath()); err != nil {
+			return
+		}
 	} else if action == "move_file" {
-		os.Rename(path, node.FilePath())
+		if err = util.MoveFile(path, node.FilePath()); err != nil {
+			return
+		}
 	} else {
 		node.File.Path = path
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	e "github.com/MG-RAST/Shock/shock-server/errors"
+	"github.com/MG-RAST/Shock/shock-server/util"
 	"github.com/MG-RAST/golib/mgo/bson"
 	"io"
 	"io/ioutil"
@@ -140,7 +141,7 @@ func (node *Node) addPart(n int, file *FormFile) (err error) {
 	}
 
 	// put part into data directory
-	if err = os.Rename(file.Path, fmt.Sprintf("%s/parts/%d", node.Path(), n+1)); err != nil {
+	if err = util.MoveFile(file.Path, fmt.Sprintf("%s/parts/%d", node.Path(), n+1)); err != nil {
 		return err
 	}
 

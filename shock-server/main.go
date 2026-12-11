@@ -159,9 +159,9 @@ func main() {
 	conf.Print()
 
 	// check if necessary directories exist or created
-	for _, path := range []string{conf.Conf["site-path"], conf.Conf["data-path"], conf.Conf["logs-path"], conf.Conf["data-path"] + "/temp"} {
+	for _, path := range []string{conf.Conf["site-path"], conf.Conf["data-path"], conf.Conf["logs-path"], conf.Conf["temp-path"]} {
 		if _, err := os.Stat(path); err != nil && os.IsNotExist(err) {
-			if err := os.Mkdir(path, 0777); err != nil {
+			if err := os.MkdirAll(path, 0777); err != nil {
 				fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
 				logger.Error("ERROR: " + err.Error())
 				os.Exit(1)

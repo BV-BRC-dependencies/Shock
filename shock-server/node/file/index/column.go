@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/MG-RAST/Shock/shock-server/conf"
 	"github.com/MG-RAST/Shock/shock-server/node/file/format/line"
+	"github.com/MG-RAST/Shock/shock-server/util"
 	"io"
 	"math/rand"
 	"os"
@@ -31,7 +32,7 @@ func (c *column) Create(string) (count int64, format string, err error) {
 }
 
 func CreateColumnIndex(c *column, column int, ofile string) (count int64, format string, err error) {
-	tmpFilePath := fmt.Sprintf("%s/temp/%d%d.idx", conf.Conf["data-path"], rand.Int(), rand.Int())
+	tmpFilePath := fmt.Sprintf("%s/%d%d.idx", conf.Conf["temp-path"], rand.Int(), rand.Int())
 
 	f, err := os.Create(tmpFilePath)
 	if err != nil {
@@ -115,7 +116,7 @@ func CreateColumnIndex(c *column, column int, ofile string) (count int64, format
 		f.Write(b[:buffer_pos*16])
 	}
 
-	err = os.Rename(tmpFilePath, ofile)
+	err = util.MoveFile(tmpFilePath, ofile)
 
 	return
 }

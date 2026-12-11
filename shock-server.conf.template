@@ -50,6 +50,11 @@ site=/usr/local/shock/site
 data=/usr/local/shock
 # logs directory should be a location for Shock to store log files
 logs=/var/log/shock
+# temp is the staging directory for incoming uploads and for indexes while they
+# are built. Defaults to <data>/temp. It may be on a different filesystem than
+# data -- local disk while the data is on NFS, for instance -- in which case
+# files are copied out of it rather than renamed.
+temp=
 # local_paths is a path prefix to directories that users are allowed to import files into Shock from
 local_paths=
 # pidfile should be the path to a file that Shock can use to store the server's process ID
