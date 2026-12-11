@@ -68,10 +68,14 @@ Every non-stdlib import in this tree comes from a single repo,
 `mgo/bson`, `stretchr/codecs`, `stretchr/goweb`, plus `clbanning/x2j` pulled in
 transitively. The tree predates Go vendoring (upstream vendored at v0.9.11), so
 a build needs golib on `GOPATH`. It is mirrored at
-`BV-BRC-dependencies/golib`.
+`BV-BRC-dependencies/golib` (full history, `master` at `86643de`).
 
-The exact golib revision used for the 2017 production build is not recorded;
-pin it when the first rebuild is verified against the running binary.
+**Pin golib at `7d7ad0f` (2015-05-15).** The exact revision used for the 2017
+production build is not recorded, but it is very likely this one: golib had no
+commits at all between 2015-05-15 and the 2017-08-31 build. The choice is in
+any case close to immaterial — between `9c16ffc` (the newest golib commit
+predating this Shock source) and `7d7ad0f`, the only changes to packages this
+tree compiles are import ordering and formatting, with no semantic difference.
 
 ## Deployment facts worth knowing
 
