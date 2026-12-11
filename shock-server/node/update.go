@@ -30,6 +30,20 @@ func (node *Node) Update(params map[string]string, files FormFiles) (err error) 
 	//
 	// Note that all paths for node operations in this function must end with "err = node.Save()" to save node state.
 
+	// Serialize updates of this node against each other. Updates of other nodes
+	// are unaffected: this used to be one server-wide semaphore, so a single
+	// chunked upload blocked every other upload on the server for as long as it
+	// took to merge its parts. The lock is taken for the whole function, and
+	// released by the deferred call on every return path, because the parts list
+	// is a read-modify-write of a file on disk (parts/parts.json) that several
+	// of the branches below touch.
+	//
+	// The request body is already in the temp directory by the time Update is
+	// called (request.ParseMultipartForm), so holding this does not serialize
+	// receiving data -- only the bookkeeping and, for the last part, the merge.
+	LockMgr.LockNode(node.Id)
+	defer LockMgr.UnlockNode(node.Id)
+
 	if _, uploadMisplaced := params["upload"]; uploadMisplaced {
 		return errors.New("upload form field must be file encoded.")
 	}
@@ -263,23 +277,19 @@ func (node *Node) Update(params map[string]string, files FormFiles) (err error) 
 	}
 
 	// handle part file
-	LockMgr.LockPartOp()
 	parts_count := node.partsCount()
 	if parts_count > 0 || node.isVarLen() {
 		for key, file := range files {
 			if node.HasFile() {
-				LockMgr.UnlockPartOp()
 				return errors.New(e.FileImut)
 			}
 			keyn, errf := strconv.Atoi(key)
 			if errf == nil && (keyn <= parts_count || node.isVarLen()) {
 				err = node.addPart(keyn-1, &file)
 				if err != nil {
-					LockMgr.UnlockPartOp()
 					return err
 				}
 			} else {
-				LockMgr.UnlockPartOp()
 				return errors.New("invalid file parameter")
 			}
 		}
@@ -287,7 +297,6 @@ func (node *Node) Update(params map[string]string, files FormFiles) (err error) 
 		// if node has a file and user is trying to perform parts upload, return error that file is immutable.
 		for key, _ := range files {
 			if _, errf := strconv.Atoi(key); errf == nil {
-				LockMgr.UnlockPartOp()
 				return errors.New(e.FileImut)
 			}
 		}
@@ -295,13 +304,10 @@ func (node *Node) Update(params map[string]string, files FormFiles) (err error) 
 		// if node is not variable length and user is trying to perform parts upload, return error that node is not variable
 		for key, _ := range files {
 			if _, errf := strconv.Atoi(key); errf == nil {
-				LockMgr.UnlockPartOp()
 				return errors.New("This is not a variable length node and thus does not support uploading in parts.")
 			}
 		}
 	}
-
-	LockMgr.UnlockPartOp()
 
 	// update relatives
 	if _, hasRelation := params["linkage"]; hasRelation {
