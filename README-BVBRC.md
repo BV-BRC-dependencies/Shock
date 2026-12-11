@@ -140,6 +140,30 @@ it would bury the BV-BRC delta in noise.
    cross-device temp would have triggered. Tests in `util/util_test.go` exercise
    the fallback against a real second filesystem.
 
+3. **Staged uploads are cleaned up, and the parts list is written atomically**
+   (`e9bb4a0`). The only `os.Remove` in `ParseMultipartForm` covered one
+   specific `upload`+`copy_data` conflict; every other failure left a
+   full-sized file in the temp directory permanently, and unreachably — both
+   parse functions return `(nil, nil, err)`, discarding the map that holds the
+   paths. The handlers now defer `node.RemoveAllFormFiles` over whatever they
+   stage but do not consume. Separately, `parts.json` was rewritten with a
+   truncating `WriteFile` once per chunk; it is the only record of which
+   chunks have arrived, so a crash or `ENOSPC` part way through left a
+   document that would not parse and an upload that could not be finished.
+   Write-and-rename now.
+4. **Chunk arrival is visible, and each chunk is checksummed** (`cbfdc78`).
+   `GET /node/<id>` serves a `parts` object listing the chunks that have
+   arrived, by one-based number, with the md5 of each — a view of
+   `parts.json`, `bson:"-"`, omitted entirely for any node that is not
+   mid-upload. Without it a client that lost its connection can only probe by
+   sending a chunk and seeing whether it is rejected as immutable, which costs
+   as much as uploading it, so resume is all or nothing. The md5 it reports
+   had to be made real: `ParseMultipartForm` checksummed only the file named
+   `upload`, and chunks are named by part number, so the slot `parts.json`
+   keeps for a part md5 was empty on every chunk.
+5. **Multipart params are read properly** (`2f9c0eb`) — the one that makes a
+   rebuild possible at all. See the section below.
+
 Still open:
 
 - Staging the **parts** directory on local disk too, so a chunked upload crosses
@@ -148,6 +172,38 @@ Still open:
 - Moving the merge out of the request, as upstream did in v0.9.26. The per-node
   lock bounds the damage to one node, but the client still waits through a
   full-file copy on its last chunk.
+- Resource bounds on a slow client. `main.go` sets `ReadTimeout` and
+  `WriteTimeout` to **48 hours**, which is the only way to permit a large slow
+  upload when the deadline covers the whole request body — but it means a
+  stalled or dead connection holds a goroutine, a descriptor and a staged file
+  for two days. Go gained `ReadHeaderTimeout` and `IdleTimeout` long after this
+  code was written, and neither is set. Chunking helps on its own, since each
+  request's deadline then covers one chunk rather than the whole file.
+
+## Do not ship a rebuild without this branch
+
+A rebuild of the stock 0.9.2 source with a current Go toolchain produces a
+server that **silently ignores every multipart form parameter**, and abandons
+the rest of the request when it meets one. `parts=N`, `parts=close`,
+`file_name`, `copy_data` and `attributes_str` are all affected — that is the
+whole chunked-upload protocol. The request succeeds and the node is created;
+the parameter is just not there.
+
+`ParseMultipartForm` read a param with a single `part.Read` and then
+`if n == 0 || err != nil { break }`. `mime/multipart` returns the last bytes
+of a part together with `io.EOF` (`partReader.Read`, tail: `if p.n == 0 {
+return n, p.err }`), so a param small enough to sit in the buffer — every param
+this server accepts — arrives as `(n > 0, io.EOF)` and is thrown away along
+with everything after it. The file branch is unaffected, because `io.Copy`
+handles a trailing `EOF` correctly; that is why uploads work and params do not.
+
+Whether the 2017 production binary has the same behaviour is **unverified** —
+it depends on the `mime/multipart` implementation of the Go it was built with,
+and the live Workspace client sends no multipart params, so production
+exercises none of this. Either way, the fix is in `2f9c0eb` and
+`request/request_test.go` pins it: of those tests, the whole-body case dropped
+the param entirely before the fix, and the one-byte-per-read case kept one byte
+of four hundred.
 
 ## Upstream status, for context
 
