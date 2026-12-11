@@ -228,9 +228,14 @@ func (node *Node) SetFileFromParts(p *partsList, allowEmpty bool) (err error) {
 			if err != nil {
 				return err
 			}
-			defer part.Close()
 			dst := io.MultiWriter(out, md5h)
-			if _, err = io.Copy(dst, part); err != nil {
+			_, err = io.Copy(dst, part)
+			// Closed here rather than deferred: a deferred close inside this
+			// loop holds every chunk open until the whole file is merged, so
+			// a large chunked upload could run the process out of descriptors
+			// at the very end, having already received all the data.
+			part.Close()
+			if err != nil {
 				return err
 			}
 		}

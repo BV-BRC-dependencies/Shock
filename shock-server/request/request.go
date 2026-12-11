@@ -145,16 +145,18 @@ func ParseMultipartForm(r *http.Request) (params map[string]string, files node.F
 				files[part.FormName()] = node.FormFile{Name: part.FileName(), Path: tmpPath, Checksum: make(map[string]string)}
 				if tmpFile, err := os.Create(tmpPath); err == nil {
 					defer tmpFile.Close()
-					if part.FormName() == "upload" {
-						md5h := md5.New()
-						dst := io.MultiWriter(tmpFile, md5h)
-						if _, err = io.Copy(dst, part); err != nil {
-							return nil, nil, err
-						}
-						files[part.FormName()].Checksum["md5"] = fmt.Sprintf("%x", md5h.Sum(nil))
-					} else {
-						io.Copy(tmpFile, part)
+					// Checksum every uploaded file, not just the one named
+					// "upload". Chunks of a parts upload are named by their
+					// part number, so they took the branch below, which both
+					// skipped the md5 -- leaving the slot parts.json keeps for
+					// it empty on every chunk -- and discarded the copy error,
+					// so a short read registered a truncated chunk.
+					md5h := md5.New()
+					dst := io.MultiWriter(tmpFile, md5h)
+					if _, err = io.Copy(dst, part); err != nil {
+						return nil, nil, err
 					}
+					files[part.FormName()].Checksum["md5"] = fmt.Sprintf("%x", md5h.Sum(nil))
 				} else {
 					return nil, nil, err
 				}

@@ -32,6 +32,10 @@ type Node struct {
 	LastModified time.Time         `bson:"last_modified" json:"last_modified"`
 	Type         string            `bson:"type" json:"type"`
 	Subset       Subset            `bson:"subset" json:"-"`
+	// Parts is not stored -- bson:"-" keeps it out of mongo entirely. It is
+	// filled in by the single-node read handler from parts.json, and omitted
+	// for every node that is not a parts upload in progress.
+	Parts *PartsState `bson:"-" json:"parts,omitempty"`
 }
 
 type linkage struct {

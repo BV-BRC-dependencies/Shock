@@ -199,3 +199,52 @@ func (node *Node) closeVarLenPartial() (err error) {
 func (node *Node) partsListPath() string {
 	return node.Path() + "/parts/parts.json"
 }
+
+// PartProgress identifies one chunk of a parts upload that has arrived. The
+// md5 is of that chunk alone, so a client resuming an upload can tell a chunk
+// that landed intact from one it should send again.
+type PartProgress struct {
+	N   int    `json:"n"`
+	Md5 string `json:"md5,omitempty"`
+}
+
+// PartsState is the read-only view of a parts upload's progress. It is served
+// with the node and never stored; parts.json in the node directory remains the
+// only copy.
+type PartsState struct {
+	Count    int            `json:"count"`
+	Length   int            `json:"length"`
+	VarLen   bool           `json:"varlen"`
+	Received []PartProgress `json:"received"`
+}
+
+// LoadPartsProgress reports which chunks of a parts upload have arrived.
+//
+// Without this a client that lost its connection part way through a large
+// chunked upload has no way to ask: the only probe available is to send a
+// chunk and see whether it is rejected as immutable, which costs as much as
+// uploading it. nil means there is nothing to report -- an ordinary node, or
+// one whose parts have already been merged into the data file and removed.
+func (node *Node) LoadPartsProgress() *PartsState {
+	p, err := node.loadParts()
+	if err != nil {
+		return nil
+	}
+	state := &PartsState{
+		Count:    p.Count,
+		Length:   p.Length,
+		VarLen:   p.VarLen,
+		Received: []PartProgress{},
+	}
+	for i, part := range p.Parts {
+		if len(part) == 0 {
+			continue
+		}
+		progress := PartProgress{N: i + 1}
+		if len(part) > 1 {
+			progress.Md5 = part[1]
+		}
+		state.Received = append(state.Received, progress)
+	}
+	return state
+}

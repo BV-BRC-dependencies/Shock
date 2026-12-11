@@ -515,7 +515,13 @@ func (cr *NodeController) Read(id string, ctx context.Context) error {
 			return err
 		}
 	} else {
-		// Base case respond with node in json
+		// Base case respond with node in json.
+		// Report chunk arrival for an upload still in progress, so an
+		// interrupted client can resume rather than start over. Costs one
+		// small read of parts.json, and only here: the response to each chunk
+		// PUT deliberately does not carry it, since that would send the whole
+		// growing list back on every chunk.
+		n.Parts = n.LoadPartsProgress()
 		return responder.RespondWithData(ctx, n)
 	}
 
